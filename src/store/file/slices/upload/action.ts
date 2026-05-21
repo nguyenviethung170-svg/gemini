@@ -1,4 +1,4 @@
-import { LOBE_CHAT_CLOUD } from '@lobechat/business-const';
+import { LOBE_CHAT_CLOUD, StorageBlockReason } from '@lobechat/business-const';
 import { t } from 'i18next';
 import { sha256 } from 'js-sha256';
 
@@ -54,6 +54,8 @@ interface UploadWithProgressResult {
 }
 
 type Setter = StoreSetter<FileStore>;
+type UploadStorageBlockReason = Exclude<StorageBlockReason, typeof StorageBlockReason.WithinLimit>;
+
 export const createFileUploadSlice = (set: Setter, get: () => FileStore, _api?: unknown) =>
   new FileUploadActionImpl(set, get, _api);
 
@@ -183,8 +185,33 @@ export class FileUploadActionImpl {
 
       return { ...data, dimensions, filename: file.name };
     } catch (error) {
-      // Handle file storage plan limit error
-      if ((error as any)?.message?.includes('beyond the plan limit')) {
+      const errorMessage = error instanceof Error ? error.message : '';
+
+      // Handle structured storage block reasons (storage_block:<reason>)
+      if (errorMessage.startsWith('storage_block:')) {
+        const reason = errorMessage.replace('storage_block:', '');
+        onStatusUpdate?.({ id: statusId, type: 'removeFile' });
+
+        const errorKeyMap = {
+          [StorageBlockReason.MonthlyCapReached]: 'upload.storageBlock.monthlyCapReached',
+          [StorageBlockReason.NoPaymentMethod]: 'upload.storageBlock.noPaymentMethod',
+          [StorageBlockReason.OverageNotEnabled]: 'upload.storageBlock.overageNotEnabled',
+          [StorageBlockReason.SubscriptionPastDue]: 'upload.storageBlock.subscriptionPastDue',
+          [StorageBlockReason.SubscriptionUnpaid]: 'upload.storageBlock.subscriptionUnpaid',
+          [StorageBlockReason.UpgradeRequired]: 'upload.storageBlock.upgradeRequired',
+        } as const satisfies Record<UploadStorageBlockReason, string>;
+
+        notification.error({
+          description: Object.hasOwn(errorKeyMap, reason)
+            ? t(errorKeyMap[reason as UploadStorageBlockReason], { ns: 'error' })
+            : t('upload.storageLimitExceeded', { ns: 'error' }),
+          message: t('upload.uploadFailed', { ns: 'error' }),
+        });
+        return;
+      }
+
+      // Legacy fallback
+      if (errorMessage.includes('beyond the plan limit')) {
         onStatusUpdate?.({ id: statusId, type: 'removeFile' });
         notification.error({
           description: t('upload.storageLimitExceeded', { ns: 'error' }),
@@ -192,6 +219,7 @@ export class FileUploadActionImpl {
         });
         return;
       }
+
       throw error;
     }
   };
