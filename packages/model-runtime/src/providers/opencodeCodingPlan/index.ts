@@ -107,7 +107,9 @@ const buildOpenAIPayload = (
   const model = payload.model;
   const isKimi = isKimiThinkingToggleModel(model);
   const isInterleavedModel = reasoningInterleavedModels.some((m) => model?.includes(m));
-  if (!isKimi && !isInterleavedModel) return payload as any;
+  if (!isKimi && !isInterleavedModel) {
+    return { ...payload, stream: payload.stream ?? true } as OpenAI.ChatCompletionCreateParamsStreaming;
+  }
 
   const thinkingExplicitlyDisabled = (payload as any).thinking?.type === 'disabled';
   const shouldForceAssistantReasoningContent =
