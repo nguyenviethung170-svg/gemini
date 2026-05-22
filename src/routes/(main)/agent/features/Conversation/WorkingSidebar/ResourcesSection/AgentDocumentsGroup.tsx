@@ -1,3 +1,4 @@
+import { buildAgentDocSkillIdentifier } from '@lobechat/const';
 import { ActionIcon, Center, Empty, Flexbox, Text } from '@lobehub/ui';
 import { SkillsIcon } from '@lobehub/ui/icons';
 import { App } from 'antd';
@@ -14,6 +15,7 @@ import { useMatch, useNavigate } from 'react-router-dom';
 import NeuralNetworkLoading from '@/components/NeuralNetworkLoading';
 import { DocumentExplorerTree } from '@/features/AgentDocumentsExplorer';
 import SkillsList, { type SkillListItem } from '@/features/AgentDocumentsExplorer/SkillsList';
+import { startSkillDrag } from '@/features/ChatInput/InputEditor/ActionTag/skillDragData';
 import { useClientDataSWR } from '@/libs/swr';
 import { agentDocumentService, agentDocumentSWRKeys } from '@/services/agentDocument';
 import { useAgentStore } from '@/store/agent';
@@ -336,6 +338,16 @@ const AgentDocumentsGroup = memo<AgentDocumentsGroupProps>(({ style }) => {
           const view = skillBundleViews.find((v) => v.bundle.documentId === item.id);
           const indexChild = data.find((doc) => doc.parentId === item.id && doc.isSkillIndex);
           openDocumentByRoute(indexChild?.documentId ?? view?.bundle.documentId ?? item.id);
+        }}
+        onSkillDragStart={(item, event) => {
+          // Agent-document skills go through the skill-preload mechanism; the
+          // `agentDoc:` identifier lets the resolver load content from the
+          // agent-document store (item.id is the bundle's documentId).
+          startSkillDrag(event, {
+            category: 'skill',
+            label: item.name,
+            type: buildAgentDocSkillIdentifier(item.id),
+          });
         }}
       />
     );

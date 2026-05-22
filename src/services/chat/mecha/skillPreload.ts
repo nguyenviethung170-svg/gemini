@@ -4,10 +4,13 @@ import {
   injectCredsContext,
   type UserCredsContext,
 } from '@lobechat/builtin-tool-creds';
+import { buildAgentDocSkillIdentifier, parseAgentDocSkillIdentifier } from '@lobechat/const';
 import { resourcesTreePrompt } from '@lobechat/prompts';
 import type { RuntimeSelectedSkill, UserCredSummary } from '@lobechat/types';
 
+import { agentDocumentService } from '@/services/agentDocument';
 import { agentSkillService } from '@/services/skill';
+import { getAgentStoreState } from '@/store/agent';
 import { getToolStoreState } from '@/store/tool';
 
 interface PreloadedSkill {
@@ -91,10 +94,41 @@ const buildCredsContext = (userCreds?: UserCredSummary[]): UserCredsContext => (
   settingsUrl: '/settings/creds',
 });
 
+/**
+ * Resolve an agent-document skill bundle's content. The skill body lives in the
+ * `SKILL.md` index child; we fall back to the bundle document itself for
+ * recovery when the index is missing.
+ */
+const loadAgentDocSkillContent = async (
+  documentId: string,
+): Promise<PreloadedSkill | undefined> => {
+  const agentId = getAgentStoreState().activeAgentId;
+  if (!agentId) return undefined;
+
+  const documents = await agentDocumentService.getDocuments({ agentId });
+  const bundle = documents.find((doc) => doc.documentId === documentId && doc.isSkillBundle);
+  if (!bundle) return undefined;
+
+  const indexChild = documents.find(
+    (doc) => doc.parentId === bundle.documentId && doc.isSkillIndex,
+  );
+  const content = indexChild?.content || bundle.content;
+  if (!content) return undefined;
+
+  return {
+    content,
+    identifier: buildAgentDocSkillIdentifier(documentId),
+    name: bundle.title || bundle.filename || documentId,
+  };
+};
+
 const loadSkillContent = async (
   selectedSkill: RuntimeSelectedSkill,
   userCreds?: UserCredSummary[],
 ): Promise<PreloadedSkill | undefined> => {
+  const agentDocId = parseAgentDocSkillIdentifier(selectedSkill.identifier);
+  if (agentDocId) return loadAgentDocSkillContent(agentDocId);
+
   const toolState = getToolStoreState();
 
   const builtinSkill = (toolState.builtinSkills || []).find(

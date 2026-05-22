@@ -1,4 +1,4 @@
-import { isDesktop } from '@lobechat/const';
+import { buildAgentDocSkillIdentifier, isDesktop } from '@lobechat/const';
 import { type ListProjectSkillsResult, type ProjectSkillItem } from '@lobechat/electron-client-ipc';
 import type { IEditor, SlashOptions } from '@lobehub/editor';
 import { SkillsIcon } from '@lobehub/ui/icons';
@@ -9,6 +9,7 @@ import { useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { useClientDataSWR } from '@/libs/swr';
+import { agentDocumentService, agentDocumentSWRKeys } from '@/services/agentDocument';
 import { localFileService } from '@/services/electron/localFileService';
 import { useAgentStore } from '@/store/agent';
 import { agentByIdSelectors } from '@/store/agent/selectors';
@@ -60,6 +61,26 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
     { revalidateOnFocus: false, shouldRetryOnError: false },
   );
   const projectSkills = projectSkillsData?.skills;
+
+  // Agent-document skill bundles (the "智能体 Skills" group). Homogeneous agents
+  // only — hetero agents send raw markdown to their CLI, which can't resolve
+  // the skill-preload `<skill />` tag. Project skills cover the hetero case.
+  const agentDocsEnabled = !isHetero && !!agentId;
+  const { data: agentDocuments } = useClientDataSWR(
+    agentDocsEnabled ? agentDocumentSWRKeys.documentsList(agentId!) : null,
+    () => agentDocumentService.getDocuments({ agentId: agentId! }),
+  );
+  const agentDocSkills = useMemo<ActionTagData[]>(
+    () =>
+      (agentDocuments ?? [])
+        .filter((doc) => doc.isSkillBundle)
+        .map((doc) => ({
+          category: 'skill' as const,
+          label: doc.title || doc.filename || '',
+          type: buildAgentDocSkillIdentifier(doc.documentId),
+        })),
+    [agentDocuments],
+  );
 
   // Installed skills shared with the @ mention menu (builtin / lobehub / market / user agent skills).
   // Tools intentionally stay out of slash — they remain @-mention only.
@@ -175,6 +196,11 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
         allItems.push(makeSkillItem(skill) as SlashItem);
       }
 
+      // Agent-document skills — shown in both positions (homogeneous agents only)
+      for (const skill of agentDocSkills) {
+        allItems.push(makeSkillItem(skill) as SlashItem);
+      }
+
       // Hetero-agent project skills (file-system based, resolved by the CLI agent itself)
       if (projectSkills && projectSkills.length > 0) {
         for (const skill of projectSkills) {
@@ -190,6 +216,6 @@ export const useSlashActionItems = (): SlashOptions['items'] => {
 
       return allItems;
     },
-    [t, editorInstance, activeTopicId, projectSkills, installedSkills],
+    [t, editorInstance, activeTopicId, projectSkills, installedSkills, agentDocSkills],
   );
 };

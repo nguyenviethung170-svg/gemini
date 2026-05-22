@@ -1910,9 +1910,32 @@ export class AiAgentService {
         name: s.name,
       }));
 
+      // Project skills are filesystem SKILL.md discovered on the device. They are
+      // only meaningful when a device is active (readFile resolves against it).
+      const projectMetas =
+        activeDeviceId && params.projectSkills?.length
+          ? params.projectSkills.map((s) => ({
+              description: s.description ?? '',
+              files: s.files,
+              identifier: `project:${s.name}`,
+              location: s.path,
+              name: s.name,
+              source: 'project' as const,
+            }))
+          : [];
+
+      // Precedence on name collision: project > db > builtin. Dedupe by name,
+      // keeping the first occurrence in this order.
+      const seenNames = new Set<string>();
+      const skills = [...projectMetas, ...dbMetas, ...builtinMetas].filter((skill) => {
+        if (seenNames.has(skill.name)) return false;
+        seenNames.add(skill.name);
+        return true;
+      });
+
       const skillEngine = new SkillEngine({
         enableChecker: (skill) => shouldEnableBuiltinSkill(skill.identifier),
-        skills: [...builtinMetas, ...dbMetas],
+        skills,
       });
       operationSkillSet = skillEngine.generate(agentPlugins ?? []);
     } catch (error) {
